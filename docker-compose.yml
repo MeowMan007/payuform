@@ -1,0 +1,53 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: finledger
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: finledger
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/docker/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U finledger]
+      interval: 5s
+      retries: 12
+  migrate:
+    build: ./apps/api
+    environment:
+      DATABASE_URL: postgresql+psycopg://finledger:${POSTGRES_PASSWORD}@postgres/finledger
+    command: [alembic, upgrade, head]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  api:
+    build: ./apps/api
+    environment:
+      DATABASE_URL: postgresql+psycopg://finledger_app:${POSTGRES_APP_PASSWORD}@postgres/finledger
+      COOKIE_SECURE: 'false'
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')"]
+      interval: 10s
+      retries: 5
+  web:
+    build: ./apps/web
+    ports: ['127.0.0.1:8080:8080']
+    depends_on:
+      api:
+        condition: service_healthy
+  redis:
+    image: redis:7.4-alpine
+    profiles: [extensions]
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    profiles: [extensions]
+  mailpit:
+    image: axllent/mailpit:v1.24
+    profiles: [extensions]
+    ports: ['127.0.0.1:8025:8025']
+volumes:
+  postgres_data:
