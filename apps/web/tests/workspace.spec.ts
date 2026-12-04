@@ -71,6 +71,7 @@ test("merchant publishes a bill and payer completes checkout with a PDF receipt"
   ).toBeVisible();
   await payer.getByLabel("Full name").fill("Sam Rivera");
   await payer.getByLabel("Email address").fill("sam@example.com");
+  await payer.getByLabel("Phone number").fill("9876543210");
   await payer.getByLabel("Company name").fill("Rivera & Co");
   await payer.screenshot({
     path: "test-results/customer-payment-page.png",
@@ -126,6 +127,7 @@ test("merchant publishes a bill and payer completes checkout with a PDF receipt"
   ).toBeVisible();
   await nextPayer.getByLabel("Full name").fill("Second Customer");
   await nextPayer.getByLabel("Email address").fill("second@example.com");
+  await nextPayer.getByLabel("Phone number").fill("9876543211");
   await nextPayer.getByLabel("Company name").fill("Second Company");
   await nextPayer.getByRole("button", { name: "Continue to payment" }).click();
   await nextPayer
@@ -144,6 +146,9 @@ test("merchant publishes a bill and payer completes checkout with a PDF receipt"
   await page.getByRole("button", { name: /Brand identity workshop/ }).click();
   await expect(page.getByText("second@example.com")).toBeVisible();
   await expect(page.getByText("sam@example.com")).toBeVisible();
+  await page.getByRole("button", { name: "Tracked by phone" }).click();
+  await expect(page.getByText("+919876543210")).toBeVisible();
+  await expect(page.getByText("+919876543211")).toBeVisible();
   await page.getByRole("link", { name: "Create payment page" }).click();
   await page.getByRole("radio", { name: /Particular customer/ }).check();
   await page.getByLabel("Recipient name").fill("Chosen Customer");
@@ -172,10 +177,10 @@ test("merchant publishes a bill and payer completes checkout with a PDF receipt"
   await expect(addressed.getByLabel("Booking reference")).toHaveValue(
     "BOOK-42",
   );
-  await expect(addressed.getByLabel("Booking reference")).toHaveAttribute(
-    "readonly",
-    "",
-  );
+  await expect(
+    addressed.getByLabel("Booking reference"),
+  ).toHaveAttribute("readonly", "");
+  await addressed.getByLabel("Phone number").fill("9876543212");
   await addressed.getByRole("button", { name: "Continue to payment" }).click();
   await addressed
     .getByRole("button", { name: /Complete test payment/ })
