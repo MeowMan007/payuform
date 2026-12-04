@@ -79,3 +79,76 @@ def test_recipient_and_fixed_answer_enforced(environment):
     assert original.status_code == 201
     repeat = client.post(public, json=body, headers={'Idempotency-Key': 'recipient-submit-002'})
     assert repeat.json()['token'] == original.json()['token']
+
+
+def test_phone_primary_key_optional_email_and_summary(environment):
+    client, _ = environment
+    base = account(client)
+    data = definition()
+    data.update({
+        'collect_phone': True,
+        'tracking_field': 'phone',
+        'require_email': False,
+        'accent_color': '#1d4ed8',
+        'cta_label': 'Pay & Register',
+        'success_heading': 'Registration confirmed',
+        'success_message': 'We sent your pass details.',
+    })
+    page = client.post(base + '/payment-pages', json=data, headers={'Idempotency-Key': 'phone-key-publish-001'}).json()
+    public = '/api/v1/public/pages/' + page['token']
+    first = client.post(public + '/submit', json={'page_version': page['id'], 'name': 'Asha Rao', 'email': '', 'phone': '9876543210', 'answers': {'company': 'Studio One'}}, headers={'Idempotency-Key': 'phone-submit-0001'})
+    assert first.status_code == 201, first.text
+    assert client.post('/api/v1/public/sessions/' + first.json()['token'] + '/test-payment').status_code == 200
+    second = client.post(public + '/submit', json={'page_version': page['id'], 'name': 'Asha Rao', 'email': 'asha@example.com', 'phone': '+91 98765-43210', 'answers': {'company': 'Studio Two'}}, headers={'Idempotency-Key': 'phone-submit-0002'})
+    assert second.status_code == 201, second.text
+    customers = client.get(base + '/customers?search=9876543210').json()
+    assert customers['total'] == 1
+    assert customers['items'][0]['phone'] == '+919876543210'
+    summary = client.get(base + '/payment-pages/' + page['id'] + '/phone-summary').json()['items']
+    assert len(summary) == 1
+    assert summary[0]['phone'] == '+919876543210'
+    assert summary[0]['responses'] == 2
+    assert summary[0]['paid'] == 1
+    assert summary[0]['pending'] == 1
+    assert summary[0]['collected'] == 29500
+    history = client.get(base + '/collection-phone-history?phone=9876543210').json()
+    assert history['responses'] == 2
+    assert history['paid'] == 1
+    assert history['collected'] == 29500
+
+
+def test_customizable_addons_adjustable_quantities_and_rich_fields(environment):
+    client, _ = environment
+    base = account(client)
+    data = {
+        'title': 'Workshop & Add-ons',
+        'business_name': 'Craft Lab',
+        'support_email': 'help@craft.example',
+        'description': 'Pick seats and extras',
+        'items': [
+            {'name': 'Seat', 'quantity': 1, 'unit_price': 10000, 'optional': False, 'payer_adjustable_quantity': True, 'max_quantity': 4},
+            {'name': 'Printed Kit', 'quantity': 1, 'unit_price': 2500, 'optional': True, 'payer_adjustable_quantity': False, 'max_quantity': 1},
+        ],
+        'tax_basis_points': 0,
+        'discount': 0,
+        'questions': [
+            {'id': 'topics', 'label': 'Topics', 'kind': 'checkboxes', 'required': True, 'options': ['Design', 'Ledger', 'Deploy']},
+            {'id': 'site', 'label': 'Website', 'kind': 'url', 'required': False},
+        ],
+    }
+    page = client.post(base + '/payment-pages', json=data, headers={'Idempotency-Key': 'addon-publish-0001'}).json()
+    public = '/api/v1/public/pages/' + page['token'] + '/submit'
+    bad_qty = client.post(public, json={'page_version': page['id'], 'name': 'Buyer', 'email': 'b@example.com', 'answers': {'topics': 'Design'}, 'item_quantities': {'0': 9, '1': 0}}, headers={'Idempotency-Key': 'addon-submit-badqty'})
+    assert bad_qty.status_code == 422
+    bad_url = client.post(public, json={'page_version': page['id'], 'name': 'Buyer', 'email': 'b@example.com', 'answers': {'topics': 'Design', 'site': 'ftp://bad.example'}, 'item_quantities': {'0': 2, '1': 1}}, headers={'Idempotency-Key': 'addon-submit-badurl'})
+    assert bad_url.status_code == 422
+    good = client.post(public, json={'page_version': page['id'], 'name': 'Buyer', 'email': 'b@example.com', 'answers': {'topics': 'Design\nDeploy', 'site': 'https://craft.example'}, 'item_quantities': {'0': 2, '1': 1}}, headers={'Idempotency-Key': 'addon-submit-good01'})
+    assert good.status_code == 201, good.text
+    session = '/api/v1/public/sessions/' + good.json()['token']
+    status = client.get(session).json()
+    assert status['amount'] == 22500
+    assert len(status['definition']['items']) == 2
+    assert client.post(session + '/test-payment').status_code == 200
+    assert client.get(session + '/receipt.pdf').content.startswith(b'%PDF-')
+    rows = client.get(base + '/payment-pages/' + page['id'] + '/responses').json()['items']
+    assert rows[0]['answers']['Topics'] == 'Design, Deploy'

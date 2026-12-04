@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, Header, Query
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select, func
+from sqlalchemy import or_, select, func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DBSession
 from .database import database
@@ -102,8 +102,13 @@ def serialize(record):
 def collection(db, model, org_id, search, page, size):
     query = select(model).where(model.org_id == org_id)
     if search:
-        field = model.name if hasattr(model, 'name') else model.description
-        query = query.where(field.ilike(f'%{search}%'))
+        if model is Customer:
+            query = query.where(or_(Customer.name.ilike(f'%{search}%'), Customer.email.ilike(f'%{search}%'), Customer.phone.ilike(f'%{search}%')))
+        elif model is Payment:
+            query = query.where(or_(Payment.description.ilike(f'%{search}%'), Payment.id.ilike(f'%{search}%')))
+        else:
+            field = model.name if hasattr(model, 'name') else model.description
+            query = query.where(field.ilike(f'%{search}%'))
     total = db.scalar(select(func.count()).select_from(query.subquery()))
     rows = db.scalars(query.order_by(model.created_at.desc(), model.id).offset((page - 1) * size).limit(size)).all()
     return {'items': [serialize(row) for row in rows], 'total': total, 'page': page, 'size': size}
